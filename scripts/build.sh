@@ -565,12 +565,12 @@ stage_build() {
     if [[ -n $nup ]]; then
         game=$nup
         log "Build $(builder_tag) fuer $MODEL aus $(basename "$nup") nach $TITLE"
-    elif [[ -f $WORK/game/exefs/main ]]; then
-        # pipeline.py nimmt auch einen Ordner mit dem exefs; den hat ein frueherer Build unter work/game/exefs abgelegt.
-        game=$WORK/game/exefs
-        log "Build $(builder_tag) fuer $MODEL aus dem exefs eines frueheren Builds (keine .nup unter $NUP_DIR)"
+    elif [[ -f $WORK/game/exefs/main && -d $WORK/game/romfs ]]; then
+        # pipeline.py (read_game) nimmt statt der .nup einen Dump-Ordner mit exefs/main und romfs/, nicht den exefs-Ordner selbst.
+        game=$WORK/game
+        log "Build $(builder_tag) fuer $MODEL aus dem Dump eines frueheren Builds unter $game (keine .nup unter $NUP_DIR)"
     else
-        die "keine .nup unter $NUP_DIR gefunden (NUP_FILE setzen) und kein exefs eines frueheren Builds unter $WORK"
+        die "keine .nup unter $NUP_DIR gefunden: die .nup (Programm 0400486024DEC000) wieder in den Spiel-Ordner legen oder NUP_FILE setzen. (Ein Ordner mit exefs/main und romfs/ unter $WORK/game liegt nicht vor; nur das exefs reicht pipeline.py nicht.)"
     fi
     local stage="$OUT_DIR/.build-$PROJECT"   # (Zwischenordner, place_title)
     mkdir -p "$stage"
