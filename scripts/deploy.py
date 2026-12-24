@@ -29,6 +29,11 @@ DEFAULT_NUP = "/data/eglantineps5/roms/oot.nup"
 KNOWN_NUPS = ("/data/eglantineps5/roms/The Legend of Zelda Ocarina of Time [0400486024dec000][v131072].nup",
               DEFAULT_NUP, "/data/lichii/roms/oot/oot.nup", "/data/prosperoeden/roms/oot/oot.nup")
 
+# Longshot-Trinity sucht zusaetzlich in eigenen Ordnern (hos_ps5_nup in host/ps5/win32_ps5.c, v0.8.87), oot.nup dort zuerst
+if os.environ.get("GAME_NAME") == "Longshot-Trinity":
+    KNOWN_NUPS = ("/data/longshottrinity/oot.nup", "/data/longshot/oot.nup", "/data/longshotplus/roms/oot.nup",
+                  "/data/longshot/roms/oot.nup") + KNOWN_NUPS
+
 
 def connect(host, port):
     f = ftplib.FTP()

@@ -187,13 +187,13 @@
 const $ = s => document.querySelector(s);
 let next = 0, lastLog = null, shownProject = null, lastEnded = undefined, psReady = false, busy = false;
 let savesData = null, titlesData = null, lastStatus = null;
-const NAMES = { longshot: 'Longshot', heylisten: 'HeyListen', fork: 'Longshot-Fork', plus: 'Longshot-Plus' };
+const NAMES = { longshot: 'Longshot', heylisten: 'HeyListen', fork: 'Longshot-Fork', plus: 'Longshot-Plus', trinity: 'Longshot-Trinity' };
 // (Projekt mit seinem Ordner unter /data/homebrew und dem Namen auf der PS5, wo der anders lautet: zwei Titles mit gleichem
 // Namen sind so unterscheidbar)
 function tid(k) { const t = savesData && savesData.status && savesData.status.titles[k]; return (t && t.title_id) || (savesData && savesData.ids && savesData.ids[k]) || '?'; }
 function shown(k) { const t = savesData && savesData.status && savesData.status.titles[k]; return t && t.name && t.name !== NAMES[k] ? t.name : ''; }
 function lbl(k) { return NAMES[k] + ' – ' + tid(k) + (shown(k) ? ' „' + shown(k) + '“' : ''); }
-const PROJ_NAMES = { longshot: 'Projekt Longshot', heylisten: 'Projekt HeyListen', fork: 'Projekt Longshot-Fork', plus: 'Projekt Longshot-Plus' };
+const PROJ_NAMES = { longshot: 'Projekt Longshot', heylisten: 'Projekt HeyListen', fork: 'Projekt Longshot-Fork', plus: 'Projekt Longshot-Plus', trinity: 'Projekt Longshot-Trinity' };
 async function api(path, opts) { const r = await fetch(path, opts); return r.json(); }
 function fmt(t) { return t ? new Date(t * 1000).toLocaleTimeString('de-DE') : ''; }
 function fmtIso(t) { return t ? new Date(t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '?'; }
@@ -441,8 +441,8 @@ async function loadSaves() {
   const titles = Object.keys(NAMES).map(k => [k, lbl(k)]), first = !$('#savefrom').options.length;
   fillSelect($('#savefrom'), titles); fillSelect($('#saveto'), titles); fillSelect($('#restoreto'), titles);
   fillSelect($('#setrestoreto'), titles);
-  fillSelect($('#setfrom'), ['longshot', 'fork', 'plus'].map(k => [k, lbl(k)]));
-  fillSelect($('#setto'), ['fork', 'plus', 'longshot'].map(k => [k, lbl(k)]));
+  fillSelect($('#setfrom'), ['longshot', 'fork', 'plus', 'trinity'].map(k => [k, lbl(k)]));
+  fillSelect($('#setto'), ['fork', 'plus', 'trinity', 'longshot'].map(k => [k, lbl(k)]));
   if (first) $('#saveto').value = 'heylisten';
   if (st && st.newer && document.activeElement !== $('#savefrom') && !$('#savefrom').dataset.touched) {
     $('#savefrom').value = st.newer;

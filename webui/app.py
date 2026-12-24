@@ -35,14 +35,18 @@ PROJECTS["plus"] = {"label": "Longshot Plus (groovy2312/PS5_Longshot_Plus)",
                     "repo": os.environ.get("PLUS_REPO", "groovy2312/PS5_Longshot_Plus"), "appimage": "PS5LongshotPlusBuilder",
                     "title_id": "LGSP00003", "state": os.path.join(CONFIG, "plus"), "ref_env": "PLUS_REF",
                     "id_env": "PLUS_TITLE_ID"}
+PROJECTS["trinity"] = {"label": "Longshot Trinity (Aznracer/Longshot-Trinity, für die PS5 Pro)",
+                       "repo": os.environ.get("TRINITY_REPO", "Aznracer/Longshot-Trinity"), "appimage": "LongshotTrinityBuilder",
+                       "title_id": "LGST00004", "state": os.path.join(CONFIG, "trinity"),
+                       "ref_env": "TRINITY_REF", "id_env": "TRINITY_TITLE_ID"}
 PROJECTS["longshot"]["id_env"] = "LONGSHOT_TITLE_ID"
 PROJECTS["heylisten"]["id_env"] = "HEYLISTEN_TITLE_ID"
 PROJECT_FILE = os.path.join(CONFIG, "project")
 STAGES = ("check", "all", "update", "build", "deploy", "saves-status", "titles-list", "settings-backup")
 OPTIONS_FILE = {"longshot": "longshot_options.ini", "heylisten": "hookshot_options.ini", "fork": "longshot_options.ini",
-                "plus": "longshot_options.ini"}   # (saves.py OPTIONS)
+                "plus": "longshot_options.ini", "trinity": "longshot_options.ini"}   # (saves.py OPTIONS)
 TITLE_ID_RE = re.compile(r"^[A-Z]{4}[0-9]{5}$")
-SAVE_TITLES = ("longshot", "heylisten", "fork", "plus")   # (scripts/saves.py TITLES)
+SAVE_TITLES = ("longshot", "heylisten", "fork", "plus", "trinity")   # (scripts/saves.py TITLES)
 SAVES_DIR = os.path.join(CONFIG, "saves")
 BACKUP_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[a-z0-9]+-[a-z-]+$")
 MODELS = {"pro": "PS5 Pro", "base": "PS5 / PS5 Slim"}
@@ -285,7 +289,7 @@ def fetch_releases():
                 tag = rel.get("tag_name") or ""
                 if rel.get("draft") or not TAG_RE.match(tag):
                     continue
-                has = any(re.fullmatch(re.escape(appimage) + r"-.*-x86_64\.AppImage", a.get("name", ""))
+                has = any(re.fullmatch(re.escape(appimage) + r"-.*-(x86_64|linux-x64)\.AppImage", a.get("name", ""))
                           for a in rel.get("assets", []))
                 found[tag] = {"tag": tag, "kind": "pre" if rel.get("prerelease") else "stable",
                               "date": (rel.get("published_at") or "")[:10], "appimage": has}

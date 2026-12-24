@@ -4,7 +4,8 @@
 #   longshot   heydemoura/PS5_Longshot      LongshotPS5Builder-<tag>-x86_64.AppImage    LGSH00001 (bis v0.1.4 PPSA99025)
 #   heylisten  cosmicflow2512/PS5_HeyListen  HeyListenPS5Builder-<tag>-x86_64.AppImage   PPSA99026
 #   fork       cosmicflow2512/PS5_Longshot_Cosi  LongshotPS5Builder-<tag>-x86_64.AppImage  LGSF00002 (eigene, siehe OWN_TITLE_ID)
-#   plus       groovy2312/PS5_Longshot_Plus  PS5LongshotPlusBuilder-<tag>-x86_64.AppImage LGSP00003 (eigene, siehe OWN_TITLE_ID)
+#   plus       groovy2312/PS5_Longshot_Plus  PS5LongshotPlusBuilder-<tag>-linux-x64.AppImage (bis v0.3.2 x86_64) LGSP00003 (eigene, siehe OWN_TITLE_ID)
+#   trinity    Aznracer/Longshot-Trinity     LongshotTrinityBuilder-<tag>-linux-x64.AppImage LGST00004 (eigene, siehe OWN_TITLE_ID)
 # Das Projekt kommt aus der Web-UI ($CONFIG_DIR/project), sonst aus PROJECT (Standard longshot). Builder, Build-Dateien,
 # Die Title-ID kommt aus kit.json des Builders (set_title). Release-Wahl und Stand liegen je Projekt getrennt: longshot wie bisher direkt unter $CONFIG_DIR, heylisten unter
 # $CONFIG_DIR/heylisten. Konsole und Sprache gelten fuer beide.
@@ -50,7 +51,13 @@ case $PROJECT in
         REPO=${PLUS_REPO:-groovy2312/PS5_Longshot_Plus} NAME=PS5LongshotPlusBuilder TITLE_ID=LGSP00003
         FIXED_TITLE_ID=${PLUS_TITLE_ID:-} OWN_TITLE_ID=LGSP00003
         STATE=$CONFIG_DIR/plus REF=${PLUS_REF:-latest} SRC_PREFIX="" GAME_NAME=Longshot-Plus GAME_TITLE="Longshot Plus" ;;
-    *) printf '\nFEHLER: PROJECT=%s unbekannt (longshot, heylisten, fork oder plus)\n' "$PROJECT" >&2; exit 1 ;;
+    trinity)
+        # (Aznracer/Longshot-Trinity: ein Fork von PS5_Longshot_Plus fuer die PS5 Pro. Sein Kit heisst wie das von Plus
+        # PPSA99198: eigene ID)
+        REPO=${TRINITY_REPO:-Aznracer/Longshot-Trinity} NAME=LongshotTrinityBuilder TITLE_ID=LGST00004
+        FIXED_TITLE_ID=${TRINITY_TITLE_ID:-} OWN_TITLE_ID=LGST00004
+        STATE=$CONFIG_DIR/trinity REF=${TRINITY_REF:-latest} SRC_PREFIX="" GAME_NAME=Longshot-Trinity GAME_TITLE="Longshot Trinity" ;;
+    *) printf '\nFEHLER: PROJECT=%s unbekannt (longshot, heylisten, fork, plus oder trinity)\n' "$PROJECT" >&2; exit 1 ;;
 esac
 GH="https://github.com/$REPO"
 API="https://api.github.com/repos/$REPO"
@@ -82,8 +89,8 @@ if [[ -s $CONFIG_DIR/keep_builders ]]; then KEEP_BUILDERS=$(tr -d ' \r\n' < "$CO
 BUILD_INFO="$STATE/build-info.json"
 WORK="$STATE/work"
 # Title-ID des letzten Builds ($STATE/title_id, von stage_build geschrieben), sonst der Standard des Projekts. Ein Build
-# nimmt die feste (<PROJEKT>_TITLE_ID, bei longshot auch TITLE_ID), sonst die eigene des Projekts (OWN_TITLE_ID: fork und
-# plus, deren Kits sonst mit Longshot bzw. dem alten Fork-Ordner zusammenfielen), sonst die des Kits (set_title_from_kit).
+# nimmt die feste (<PROJEKT>_TITLE_ID, bei longshot auch TITLE_ID), sonst die eigene des Projekts (OWN_TITLE_ID: fork,
+# plus und trinity, deren Kits sonst mit Longshot bzw. dem alten Fork-Ordner zusammenfielen), sonst die des Kits (set_title_from_kit).
 if [[ -n $FIXED_TITLE_ID ]]; then TITLE_ID=$FIXED_TITLE_ID
 elif [[ -s $STATE/title_id ]]; then TITLE_ID=$(tr -d ' \r\n' < "$STATE/title_id"); fi
 TITLE="$OUT_DIR/$TITLE_ID"
@@ -106,11 +113,11 @@ if [[ -n $LANGUAGE && " $LANGUAGES " != *" $LANGUAGE "* ]]; then
     die "LANGUAGE=$LANGUAGE unbekannt ($LANGUAGES)"
 fi
 
-# Lossless Scaling (Frame Generation des Forks, PR #21): die eigene Lossless.dll in den Title-Ordner, wo das Spiel sie sucht
+# Lossless Scaling (Frame Generation des Forks, PR #21, und von Trinity): die eigene Lossless.dll in den Title-Ordner, wo das Spiel sie sucht
 # (/app0/lossless/Lossless.dll, gpu/vk/vk_framegen.cpp). LOSSLESS_DLL: ihr Pfad im Container (Unraid: eine Datei unter
 # einem eingebundenen Pfad). Bei jedem Build und Deploy; ohne Datei nichts.
 copy_lossless() {
-    [[ $PROJECT == fork && -d $TITLE ]] || return 0   # (nur der Fork hat Lossless Scaling)
+    [[ $PROJECT == fork || $PROJECT == trinity ]] && [[ -d $TITLE ]] || return 0   # (nur diese haben Lossless Scaling)
     local dll=${LOSSLESS_DLL:-/lossless/Lossless.dll}   # (Standard: der Ordner "Lossless Scaling" des Templates, nach /lossless)
     if [[ ! -f $dll ]]; then
         echo "  Hinweis: keine Lossless.dll unter $dll: ohne Lossless Scaling. Im Container unter Edit einen Pfad anlegen:"
@@ -123,7 +130,7 @@ copy_lossless() {
     echo "  Lossless.dll: $LOSSLESS_DLL -> $TITLE/lossless/Lossless.dll ($(du -h "$LOSSLESS_DLL" | cut -f1))"
 }
 
-# AMD FSR 4 des Forks (PR #41, gpu/vk/vk_fsr4.cpp): der PS5-Code sucht fertige Shader und Gewichte unter
+# AMD FSR 4 des Forks (PR #41) und von Trinity (dort erst mit RX_VK_FSR4=1 in longshot_env.txt an) (gpu/vk/vk_fsr4.cpp): der PS5-Code sucht fertige Shader und Gewichte unter
 # /app0/fsr4/lite/<tier>/ bzw. /app0/fsr4/int8/<tier>/ (docs/PS5_FSR4.md). Sie kommen aus dem Release von
 # Mob1K7105/beamng-fsr4-linux, aus dem auch der PS5-Code stammt: einmal laden, gegen die feste SHA-256 und die
 # SHA256SUMS im Archiv pruefen, unter $CONFIG_DIR/fsr4 behalten. FSR4_ASSETS: lite (Standard), all (dazu navi2 als int8),
@@ -149,7 +156,7 @@ fsr4_fetch() {
     echo "$dir"
 }
 copy_fsr4() {
-    [[ $PROJECT == fork && -d $TITLE ]] || return 0   # (nur der Fork hat FSR 4 fuer die PS5)
+    [[ $PROJECT == fork || $PROJECT == trinity ]] && [[ -d $TITLE ]] || return 0   # (nur diese suchen fsr4/ im Title)
     local mode=${FSR4_ASSETS:-lite}
     case $mode in
         off) rm -rf "$TITLE/fsr4"; echo "  FSR 4: aus (FSR4_ASSETS=off)"; return 0 ;;
@@ -288,23 +295,26 @@ want_tag() {
 }
 
 # "<sha256> <name>" der Linux-AppImage eines Releases. Der Name kommt aus den Release-Assets (API), sonst aus dem Schema
-# des Release-Workflows (LongshotPS5Builder-<tag>-x86_64.AppImage, .github/workflows/builder-release.yml). Die Pruefsumme
+# des Release-Workflows (<NAME>-<tag>-x86_64.AppImage, bei Plus ab v0.3.4 und Trinity -linux-x64.AppImage). Die Pruefsumme
 # steht in <name>.sha256, die der Workflow neben die AppImage legt ("<hash>  <name>", ps5/builder/package.py).
 release_appimage() {
-    local name sums hash
-    name=$({ "${CURL_API[@]}" "$API/releases/tags/$1" | NAME=$NAME python3 -c '
+    local name names sums= hash
+    names=$({ "${CURL_API[@]}" "$API/releases/tags/$1" | NAME=$NAME python3 -c '
 import json,os,re,sys
 assets=json.load(sys.stdin).get("assets", [])
-print(next(a["name"] for a in assets if re.fullmatch(re.escape(os.environ["NAME"]) + r"-.*-x86_64\.AppImage", a["name"])))
-'; } 2>/dev/null) || name="$NAME-$1-x86_64.AppImage"
-    sums=$("${CURL[@]}" "$GH/releases/download/$1/$name.sha256" 2>/dev/null) || {
-        echo "  $name.sha256 von $1 nicht ladbar" >&2; return 1; }
+print(next(a["name"] for a in assets if re.fullmatch(re.escape(os.environ["NAME"]) + r"-.*-(x86_64|linux-x64)\.AppImage", a["name"])))
+'; } 2>/dev/null) || names="$NAME-$1-x86_64.AppImage $NAME-$1-linux-x64.AppImage"
+    for name in $names; do
+        sums=$("${CURL[@]}" "$GH/releases/download/$1/$name.sha256" 2>/dev/null) && break
+        sums=""
+    done
+    [[ -n $sums ]] || { echo "  .sha256 von $1 nicht ladbar ($names)" >&2; return 1; }
     hash=$(awk -v n="$name" '($2 == n || $2 == "*" n) && $1 ~ /^[0-9a-f]{64}$/ {print $1; exit}' <<<"$sums")
     [[ -n $hash ]] || { echo "  $name.sha256 nennt keine SHA-256 fuer $name" >&2; return 1; }
     echo "$hash $name"
 }
 
-appimage_version() { local v=${1#"$NAME"-}; echo "${v%-x86_64.AppImage}"; }
+appimage_version() { local v=${1#"$NAME"-}; v=${v%.AppImage}; v=${v%-x86_64}; echo "${v%-linux-x64}"; }
 
 builder_tag() { [[ -f $BUILDERS/current ]] && tr -d ' \r\n' < "$BUILDERS/current" || true; }
 apprun() {
