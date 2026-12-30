@@ -85,6 +85,9 @@ if [[ -s $STATE/deploy_build ]]; then DEPLOY_BUILD=$(tr -d ' \r\n' < "$STATE/dep
 # Builder anderer Releases beim Update behalten (Standard; je einige 100 MB), damit ein Wechsel zurueck nichts neu laedt.
 KEEP_BUILDERS=${KEEP_BUILDERS:-true}
 if [[ -s $CONFIG_DIR/keep_builders ]]; then KEEP_BUILDERS=$(tr -d ' \r\n' < "$CONFIG_DIR/keep_builders"); fi
+# Shader schon hier vorbereiten statt beim ersten Start auf der PS5 (nur Trinity, nur PS5 Pro; prepare_shaders). Standard aus.
+PREPARE_SHADERS=${PREPARE_SHADERS:-false}
+if [[ -s $CONFIG_DIR/prepare_shaders ]]; then PREPARE_SHADERS=$(tr -d ' \r\n' < "$CONFIG_DIR/prepare_shaders"); fi
 # build-info.json, aus der title_extras die des Titles schreibt: beim Deploy eines archivierten Builds dessen eigene.
 BUILD_INFO="$STATE/build-info.json"
 WORK="$STATE/work"
@@ -478,7 +481,13 @@ def line(l):
         return
     if l.startswith("@@progress "):
         try:
-            done, total = (int(x) for x in l.split()[1:3])
+            v = l.split()[1:3]
+            if len(v) == 1:   # (ps5/prep: ein Anteil von 0 bis 1)
+                p = int(float(v[0]) * 100)
+                if p != last:
+                    last = p; out("    %3d %%" % p)
+                return
+            done, total = (int(x) for x in v)
             p = done * 100 // total if total else 100
         except ValueError:
             return
@@ -620,6 +629,7 @@ stage_build() {
     write_language
     copy_lossless
     copy_fsr4
+    prepare_shaders
     printf '{"tag": "%s", "model": "%s", "time": "%s", "nup": "%s", "title_id": "%s"}\n' "$(builder_tag)" "$MODEL" \
         "$(date '+%d.%m.%Y %H:%M')" "$(basename "${nup:-}")" "$TITLE_ID" > "$STATE/build-info.json"
     echo "$TITLE_ID" > "$STATE/title_id"   # (Deploy, Web-UI, saves.py und titles.py nehmen diese ID)
@@ -634,6 +644,75 @@ stage_build() {
         echo "  beim ersten Start Spielstaende, Einstellungen und Shader-Cache aus /data/homebrew/PPSA99025 auf der PS5"
         echo "  (host/ps5/migrate_id.c). Den alten Ordner danach auf der PS5 (Reiter Titles) und hier von Hand loeschen."
     fi
+}
+
+# Shader und Pipelines vorbereiten, die die PS5 Pro sonst beim ersten Start macht (rund eine Stunde): Longshot-Trinity bringt
+# dafuer im Kit den Renderer und den Vulkan-Treiber der Konsole fuer Linux mit (ps5/prep, prepare_shaders.py --package; keine
+# GPU noetig). Ergebnis: cache/ und radv-shader-cache/ im Title. Nicht ueber pipeline.py --prepare-shaders: das liefe im
+# Title-Ordner und legte dort auch eine longshot_options.ini an, die das Deploy ueber die Einstellungen auf der PS5 kopierte.
+# Deshalb in $STATE/shaders mit Kopien der Dateien, die es liest (INPUTS); uebernommen werden nur die zwei Ordner. Gleiche
+# Eingaben: der Stand von dort wird wieder genommen, ein abgebrochener Lauf setzt dort fort. Scheitert es, ist das Title
+# trotzdem fertig, und die Konsole bereitet die Shader selbst vor.
+# Speicher: ein Worker haelt laut Upstream (gpu/vk/prepare_workers.h, unter Windows gemessen) rund 0,5 GB. Deshalb hoechstens
+# (Budget - 4 GB) / 1 GB CPUs, mindestens 2 (SHADER_JOBS setzt die Zahl fest); nach einem OOM-Kill noch einmal mit der Haelfte.
+prepare_shaders() {
+    # (wer --prepare-shaders selbst in EXTRA_ARGS setzt, hat die Caches schon aus pipeline.py)
+    [[ ${EXTRA_ARGS:-} != *--prepare-shaders* ]] || return 0
+    rm -rf "$TITLE/cache" "$TITLE/radv-shader-cache"   # (die eines frueheren Builds: sie passen nur zu ihm)
+    [[ $PREPARE_SHADERS == true ]] || return 0
+    local prep dir=$STATE/shaders key f cpus code before try
+    prep=$(find "$BUILDERS/$(builder_tag)" -maxdepth 5 -path '*/kit/prep/prepare_shaders.py' -print -quit 2>/dev/null)
+    if [[ -z $prep ]]; then echo "  Shader-Vorbereitung: dieser Builder hat keine (nur Longshot-Trinity ab v0.8.84)"; return 0; fi
+    if [[ $MODEL != pro ]]; then echo "  Shader-Vorbereitung: nur fuer die PS5 Pro, uebersprungen"; return 0; fi
+    if [[ ! -f $TITLE/longshot_shaders.bin ]]; then echo "  Shader-Vorbereitung: longshot_shaders.bin fehlt im Title, uebersprungen"; return 0; fi
+    prep=$(dirname "$prep")
+    local inputs=(longshot_shaders.bin longshot_pipeline_states_shipped.bin longshot_env.txt)
+    key=$({ for f in "${inputs[@]}"; do [[ -f $TITLE/$f ]] && sha256sum < "$TITLE/$f"; done
+            cat "$prep/VERSION" 2>/dev/null; sha256sum < "$prep/bin/longshot-prep"; sha256sum < "$prep/lib/libvulkan_radeon.so"; } | sha256sum | cut -d' ' -f1)
+    log "Shader vorbereiten (statt beim ersten Start auf der PS5)"
+    if [[ $(cat "$dir/.done" 2>/dev/null) == "$key" ]]; then
+        echo "  unveraendert: Stand aus $dir"
+    else
+        if [[ $(cat "$dir/.key" 2>/dev/null) != "$key" ]]; then
+            rm -rf "$dir"; mkdir -p "$dir"
+            for f in "${inputs[@]}"; do [[ ! -f $TITLE/$f ]] || cp "$TITLE/$f" "$dir/$f"; done
+            echo "$key" > "$dir/.key"
+        else
+            echo "  setzt einen abgebrochenen Lauf fort"
+        fi
+        rm -f "$dir/longshot_options.ini"
+        cpus=${SHADER_JOBS:-}
+        if [[ ! $cpus =~ ^[1-9][0-9]*$ ]]; then
+            cpus=$(( ($(budget_mb) - 4096) / 1024 )); (( cpus >= 2 )) || cpus=2
+        fi
+        (( cpus <= $(nproc) )) || cpus=$(nproc)
+        for try in 1 2; do
+            echo "  mit $cpus CPUs (SHADER_JOBS), Budget $(budget_mb) MB"
+            before=$(oom_kills); code=0
+            python3 -I -c 'import os, sys
+os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])
+os.execvp(sys.argv[2], sys.argv[2:])' "$cpus" python3 -I -u "$prep/prepare_shaders.py" --title "$dir" --package "$prep" 2>&1 |
+                sed -u '/^done in .*Copy cache/d' | readable || code=$?
+            (( code != 0 )) || break
+            if [[ $try == 1 && -n $before && $(oom_kills) -gt $before ]] && (( cpus > 1 )); then
+                cpus=$(( cpus / 2 )); echo "  Speicher reichte nicht (OOM-Kill): weiter mit weniger CPUs"
+            else
+                break
+            fi
+        done
+        # (ohne ein einziges uebersetztes Programm endet longshot-prep auch mit 0: der Index hat dann nur seinen Kopf, 16 Bytes)
+        if (( code != 0 )) || (( $(stat -c %s "$dir/cache/longshot_programs.zst.idx" 2>/dev/null || echo 0) < 1024 )); then
+            echo "  Hinweis: Shader nicht vorbereitet (Exit $code). Das Title ist trotzdem fertig, die PS5 macht es beim ersten Start."
+            return 0
+        fi
+        echo "$key" > "$dir/.done"
+    fi
+    if ! cp -a "$dir/cache" "$dir/radv-shader-cache" "$TITLE/"; then
+        rm -rf "$TITLE/cache" "$TITLE/radv-shader-cache"
+        echo "  Hinweis: Shader nicht ins Title kopiert (Platz unter $OUT_DIR?), die PS5 bereitet sie selbst vor"
+        return 0
+    fi
+    echo "  im Title: cache/ ($(du -sh --apparent-size "$TITLE/cache" | cut -f1)), radv-shader-cache/ ($(du -sh --apparent-size "$TITLE/radv-shader-cache" | cut -f1))"
 }
 
 # Kopie des fertigen Builds nach $ARCHIVE_DIR/<Builder-Version>-<Konsole>/ (ersetzt einen gleichnamigen), daneben seine
@@ -713,7 +792,7 @@ free_gb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {print int($4/1024/1024)}'; }
 stage=${1:-all}
 mkdir -p "$CONFIG_DIR" "$STATE" "$HOME"
 IMAGE_REV=${IMAGE_REV:-unbekannt}
-echo "Image: ${IMAGE_REV:0:7}  Projekt: $PROJECT ($REPO, $TITLE_ID)  Ref: $REF  Konsole: $MODEL  Deploy: $DEPLOY_BUILD  Builder behalten: $KEEP_BUILDERS  Sprache: ${LANGUAGE:-Konsole}  Speicher: ${MEMORY_GB:-auto}${MEMORY_GB:+ GB}  RAM frei: $(awk '/^MemAvailable:/ {print int($2/1024/1024)}' /proc/meminfo) GB  Container-Limit: $(l=$(cgroup_limit_mb); if [[ -n $l ]]; then echo "$l MB"; else echo keins; fi)"
+echo "Image: ${IMAGE_REV:0:7}  Projekt: $PROJECT ($REPO, $TITLE_ID)  Ref: $REF  Konsole: $MODEL  Deploy: $DEPLOY_BUILD  Builder behalten: $KEEP_BUILDERS  Sprache: ${LANGUAGE:-Konsole}  Shader vorbereiten: $PREPARE_SHADERS  Speicher: ${MEMORY_GB:-auto}${MEMORY_GB:+ GB}  RAM frei: $(awk '/^MemAvailable:/ {print int($2/1024/1024)}' /proc/meminfo) GB  Container-Limit: $(l=$(cgroup_limit_mb); if [[ -n $l ]]; then echo "$l MB"; else echo keins; fi)"
 echo "Frei: $(free_gb "$CONFIG_DIR") GB unter $CONFIG_DIR, $(free_gb "$OUT_DIR") GB unter $OUT_DIR (Upstream: rund 6 GB fuer den Build, 1 GB fuer den Builder)"
 if [[ $stage == build || $stage == all ]] && (( $(budget_mb) < 4096 )); then
     echo "Hinweis: weniger als 4 GB Speicher frei bzw. erlaubt. Ab v0.1.5 baut PS5_Longshot in 2-3 GB (langsamer), Linken"

@@ -91,10 +91,25 @@ mit Trinitys Änderungen nicht getestet. Gleiche `pipeline.py` (`--cli`, `--memo
 FSR 4 kommen wie beim Fork ins Title; FSR 4 ist aus, bis `RX_VK_FSR4=1` in `longshot_env.txt` steht
 ([docs/PS5_FSR4.md](https://github.com/Aznracer/Longshot-Trinity/blob/main/docs/PS5_FSR4.md)). Das Spiel sucht die `.nup`
 zuerst unter `/data/longshottrinity/oot.nup`, findet aber auch eine unter `/data/eglantineps5/roms` (`host/ps5/win32_ps5.c`).
-Der Builder schreibt vorsichtige Einstellungen (1080p, Texturen bis 1024); das 4K-Profil liegt upstream in
-[`ps5/settings`](https://github.com/Aznracer/Longshot-Trinity/blob/main/ps5/settings/README.md). Jedes Deploy eines neuen Builds
-ersetzt `longshot_env.txt`. Die experimentelle Shader-Vorbereitung am PC (`--prepare-shaders`) nutzt der Container nicht: der
-erste Start auf der PS5 dauert laut Upstream etwa eine Stunde.
+Ab v2.0.0 startet eine PS5 Pro in nativem 4K, eingestellt wird im Spielmenü
+([`ps5/settings`](https://github.com/Aznracer/Longshot-Trinity/blob/main/ps5/settings/README.md)). Ein Deploy ersetzt `longshot_env.txt`.
+
+### Shader auf dem Server vorbereiten (Trinity)
+
+Beim ersten Start übersetzt die PS5 rund 40.000 Shader, laut Upstream bis zu einer Stunde, und nach Releases mit geänderten
+Shadern wieder. Mit dem Schalter **Shader auf dem Server vorbereiten** (Reiter Build, gespeichert in `/config/prepare_shaders`,
+geht vor `PREPARE_SHADERS`, Standard aus) macht das der Build: Trinitys Kit enthält dafür den Renderer und den Vulkan-Treiber
+der Konsole für Linux, eine GPU ist nicht nötig ([`ps5/prep`](https://github.com/Aznracer/Longshot-Trinity/blob/main/ps5/prep/README.md)).
+
+- **Experimentell**, nur PS5 Pro. Upstream hat es mit einem Mac und unter WSL auf der Konsole bestätigt, unter Linux nicht.
+  Die Einstellungen aus dem Spielmenü (`longshot_options.ini` auf der PS5) kennt der Build dabei nicht.
+  Passen die Caches nicht, bereitet die PS5 die Shader wie bisher selbst vor.
+- Gearbeitet wird in `/config/trinity/shaders`. Nur `cache/` und `radv-shader-cache/` kommen ins Title, zusammen laut Upstream
+  bis zu einige GB, auch im Archiv. Bei unveränderten Shadern nimmt der nächste Build denselben Stand, ein abgebrochener Lauf setzt fort.
+- `SHADER_JOBS`: Zahl der CPUs. Leer: (Speicherbudget − 4 GB) ÷ 1 GB, mindestens 2; nach einem OOM-Kill einmal mit der Hälfte.
+- Scheitert die Vorbereitung, ist das Title trotzdem fertig.
+- Das Deploy leert beim ersten Hochladen eines neuen Satzes die beiden Ordner auf der PS5 und ersetzt sie. Danach bleiben sie, auch
+  wenn das Spiel sie erweitert.
 
 Alle Titles können nebeneinander auf der PS5 liegen. Konsole und Spielsprache gelten für alle Projekte.
 
@@ -227,7 +242,8 @@ braucht damit kein neues Kompilieren. Sprache, Name, Lossless.dll und FSR 4 komm
 in den gewählten Ordner. Archivierte Builds und nicht aktive Builder lassen sich dort auch löschen.
 
 Auf der PS5 liegt je Projekt trotzdem nur eine Version: alle Builds eines Projekts haben dieselbe Title-ID und landen im
-selben Ordner unter `/data/homebrew`. Das Deploy löscht auf der Konsole nichts. Eine Datei, die nur die vorher kopierte
+selben Ordner unter `/data/homebrew`. Das Deploy löscht auf der Konsole nichts, außer alten Shader-Caches, wenn der
+Build vorbereitete mitbringt (siehe unten). Eine Datei, die nur die vorher kopierte
 Version hat, bleibt also liegen.
 
 Der Schalter **Builder anderer Releases behalten** (gespeichert in `/config/keep_builders`, geht vor `KEEP_BUILDERS`,
@@ -301,6 +317,8 @@ Ein abgebrochener Build setzt beim nächsten Lauf fort.
 | `PS5_FTP_PORT` | `2121` | FTP-Port |
 | `ARCHIVE_BUILDS` | `true` | jeden Build nach `/output/archive/<Projekt>/<Version>-<Konsole>/` kopieren |
 | `KEEP_BUILDERS` | `true` | Builder anderer Releases beim Update behalten, solange in der Web-UI nichts gewählt ist |
+| `PREPARE_SHADERS` | `false` | Shader beim Build vorbereiten (nur Trinity, PS5 Pro), solange in der Web-UI nichts gewählt ist |
+| `SHADER_JOBS` | aus dem Speicher | CPUs für die Shader-Vorbereitung |
 | `AUTO_DEPLOY` | `false` | nach „Alles bauen" automatisch deployen |
 | `UPLOAD_NUP` | `false` | `.nup` beim Deploy mitkopieren |
 | `PS5_NUP_PATH` | `/data/eglantineps5/roms/oot.nup` | Ziel für `UPLOAD_NUP` |

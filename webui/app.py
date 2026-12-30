@@ -38,7 +38,7 @@ PROJECTS["plus"] = {"label": "Longshot Plus (groovy2312/PS5_Longshot_Plus)",
 PROJECTS["trinity"] = {"label": "Longshot Trinity (Aznracer/Longshot-Trinity, für die PS5 Pro)",
                        "repo": os.environ.get("TRINITY_REPO", "Aznracer/Longshot-Trinity"), "appimage": "LongshotTrinityBuilder",
                        "title_id": "LGST00004", "state": os.path.join(CONFIG, "trinity"),
-                       "ref_env": "TRINITY_REF", "id_env": "TRINITY_TITLE_ID"}
+                       "prep": True, "ref_env": "TRINITY_REF", "id_env": "TRINITY_TITLE_ID"}
 PROJECTS["longshot"]["id_env"] = "LONGSHOT_TITLE_ID"
 PROJECTS["heylisten"]["id_env"] = "HEYLISTEN_TITLE_ID"
 PROJECT_FILE = os.path.join(CONFIG, "project")
@@ -62,6 +62,7 @@ LANGUAGE_FILE = os.path.join(CONFIG, "language")
 TAG_RE = re.compile(r"^[A-Za-z0-9._+-]{1,80}$")
 # Archiv- und Builder-Ordner: wie ein Tag, aber nicht mit einem Punkt am Anfang (".", "..", versteckte Temp-Ordner)
 NAME_RE = re.compile(r"^[A-Za-z0-9_+-][A-Za-z0-9._+-]{0,79}$")
+PREPARE_FILE = os.path.join(CONFIG, "prepare_shaders")   # (Shader auf dem Server vorbereiten: nur Projekte mit "prep")
 KEEP_FILE = os.path.join(CONFIG, "keep_builders")
 RELEASE_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-([A-Za-z]+)\.?(\d+)?)?$")
 releases_cache = {}
@@ -168,6 +169,10 @@ def keep_builders():
     return (read_line(KEEP_FILE) or os.environ.get("KEEP_BUILDERS", "true")) == "true"
 
 
+def prepare_shaders():
+    return (read_line(PREPARE_FILE) or os.environ.get("PREPARE_SHADERS", "false")) == "true"
+
+
 def archive_dir():
     """Archivierte Builds des gewaehlten Projekts (scripts/build.sh ARCHIVE_DIR)"""
     return os.path.join(OUT, "archive", current_project())
@@ -248,7 +253,8 @@ def builds():
     except OSError:
         pass
     return {"project": current_project(), "title_id": pr["title_id"], "archive_dir": archive_dir(), "current": cur,
-            "archive": archived(), "deploy": current_deploy(), "keep_builders": keep_builders(), "builders": bl}
+            "archive": archived(), "deploy": current_deploy(), "keep_builders": keep_builders(), "builders": bl,
+            "prepare_shaders": prepare_shaders(), "can_prepare": bool(pr.get("prep"))}
 
 
 def remove_dir(parent, name):
@@ -591,6 +597,13 @@ class H(http.server.BaseHTTPRequestHandler):
             if not save_choice(KEEP_FILE, on):
                 return self.send(409, json.dumps({"ok": False, "msg": "waehrend eines Laufs nicht aenderbar"}))
             return self.send(200, json.dumps({"ok": True, "keep_builders": on == "true"}))
+        if u.path == "/api/prepare-shaders":
+            on = q.get("on", [""])[0]
+            if on not in ("true", "false"):
+                return self.send(400, json.dumps({"ok": False, "msg": "true oder false"}))
+            if not save_choice(PREPARE_FILE, on):
+                return self.send(409, json.dumps({"ok": False, "msg": "waehrend eines Laufs nicht aenderbar"}))
+            return self.send(200, json.dumps({"ok": True, "prepare_shaders": on == "true"}))
         if u.path == "/api/stop":
             return self.send(200, json.dumps({"ok": stop()}))
         self.send(404, '{"error":"not found"}')

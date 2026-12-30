@@ -13,8 +13,9 @@ PS5_Longshot): /data/eglantineps5/roms/<Name des Dumps>.nup, /data/eglantineps5/
 /data/lichii/roms/oot/oot.nup, /data/prosperoeden/roms/oot/oot.nup. Das README nennt /data/eglantineps5/roms/oot.nup.
 
 Hochgeladen wird nur, was sich seit dem letzten Deploy auf denselben Host geaendert hat (SHA-1 je Datei in
-$CONFIG_DIR/deploy-manifest.json). Geloescht wird auf der Konsole nichts: user/ (Spielstaende), longshot_options.ini,
-cache/ und radv-shader-cache/ liegen nicht im gebauten Ordner und bleiben. longshot_env.txt kommt aus dem Build (Profil
+$CONFIG_DIR/deploy-manifest.json). user/ (Spielstaende) und longshot_options.ini liegen nicht im gebauten Ordner und bleiben,
+ebenso cache/ und radv-shader-cache/, ausser der Build hat vorbereitete Shader (PREPARE_SHADERS): dann ersetzt ein neuer Satz
+die alten Dateien in diesen zwei Ordnern. longshot_env.txt kommt aus dem Build (Profil
 der Konsole) und wird ersetzt, wie beim Kopieren laut Upstream-README.
 """
 import argparse
@@ -24,6 +25,9 @@ import json
 import os
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import saves   # noqa: E402  (listdir)
 
 DEFAULT_NUP = "/data/eglantineps5/roms/oot.nup"
 KNOWN_NUPS = ("/data/eglantineps5/roms/The Legend of Zelda Ocarina of Time [0400486024dec000][v131072].nup",
@@ -66,6 +70,31 @@ def sha1(path):
         for b in iter(lambda: fh.read(1 << 20), b""):
             h.update(b)
     return h.hexdigest()
+
+
+# Vorbereitete Shader (build.sh prepare_shaders): auf der Konsole schreibt das Spiel in denselben Dateien weiter
+CACHES = ("cache", "radv-shader-cache")
+CACHE_SET = "#shader-caches"   # (im Manifest: welcher Satz zuletzt hochgeladen wurde)
+
+
+def is_cache(rel):
+    return rel.split("/", 1)[0] in CACHES
+
+
+def clear_caches(f, title_dir):
+    """Die alten Shader-Caches auf der Konsole leeren: sie werden als Ganzes ersetzt (ps5/prep/README.md: "in place of any
+    there"). Nur Dateien unter cache/ und radv-shader-cache/, die das Spiel sonst selbst neu macht"""
+    count, todo = 0, [title_dir + "/" + c for c in CACHES]
+    while todo:
+        path = todo.pop()
+        for name, is_dir, _, _ in saves.listdir(f, path) or []:
+            if is_dir:
+                todo.append(path + "/" + name)
+            else:
+                f.delete(path + "/" + name)
+                count += 1
+    if count:
+        print("  alte Shader-Caches auf der PS5 entfernt (%d Dateien), die neuen kommen mit" % count, flush=True)
 
 
 def progress(done, total, t0, name):
@@ -120,22 +149,34 @@ def main():
     key = "%s:%d%s" % (host, port, title_dir)
     sent_before = {} if os.environ.get("FORCE_DEPLOY", "false") == "true" else manifest.get(key, {})
 
+    # (Pruefsummen vor dem Verbinden: bei einigen GB Shader-Cache liefe die FTP-Verbindung sonst leer)
+    files = []
+    for base, _, names in os.walk(a.dist):
+        for n in sorted(names):
+            files.append(os.path.join(base, n))
+    names = {local: os.path.relpath(local, a.dist).replace(os.sep, "/") for local in files}
+    digests = {local: sha1(local) for local in files}
+    cache_set = hashlib.sha1("".join("%s %s\n" % (names[x], digests[x]) for x in sorted(files) if is_cache(names[x])).encode()).hexdigest() \
+        if any(is_cache(n) for n in names.values()) else None
+
     try:
         f = connect(host, port)
     except OSError as e:
         sys.exit("keine FTP-Verbindung zu %s:%d (%s). Laeuft der FTP-Server auf der PS5?" % (host, port, e))
     print("  verbunden mit %s:%d" % (host, port), flush=True)
 
-    files = []
-    for base, _, names in os.walk(a.dist):
-        for n in sorted(names):
-            files.append(os.path.join(base, n))
     uploaded = 0
+    if cache_set and sent_before.get(CACHE_SET) != cache_set:
+        clear_caches(f, title_dir)
+        sent_before = {k: v for k, v in sent_before.items() if not is_cache(k)}
+        sent_before[CACHE_SET] = cache_set
+    elif not cache_set:   # (ohne Caches: die Konsole macht ihre eigenen, ein spaeterer Satz wird wieder ganz hochgeladen)
+        sent_before.pop(CACHE_SET, None)
     for local in files:
-        rel = os.path.relpath(local, a.dist).replace(os.sep, "/")
-        digest = sha1(local)
+        rel, digest = names[local], digests[local]
         remote = title_dir + "/" + rel
-        if sent_before.get(rel) == digest and remote_size(f, remote) in (None, os.path.getsize(local)):
+        # (Shader-Caches wachsen auf der Konsole: eine andere Groesse dort ist kein Grund, sie zu ersetzen)
+        if sent_before.get(rel) == digest and (is_cache(rel) or remote_size(f, remote) in (None, os.path.getsize(local))):
             continue
         mkdirs(f, os.path.dirname(remote))
         print("  %s (%.1f MiB)" % (rel, os.path.getsize(local) / (1 << 20)), flush=True)
@@ -145,6 +186,9 @@ def main():
         manifest[key] = sent_before
         with open(manifest_path, "w") as fh:
             json.dump(manifest, fh, indent=1)
+    manifest[key] = sent_before
+    with open(manifest_path, "w") as fh:
+        json.dump(manifest, fh, indent=1)
     print("  %d von %d Dateien hochgeladen, Rest unveraendert" % (uploaded, len(files)), flush=True)
 
     if a.upload_nup:

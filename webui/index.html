@@ -109,6 +109,10 @@
         <h2>Builds</h2>
         <div class="relbar"><select id="builds" title="Was „Auf die PS5 kopieren“ nimmt"></select><button id="delbuild" title="Gewählten archivierten Build löschen">Löschen</button></div>
         <div id="buildsmsg" class="msg">&hellip;</div>
+        <div id="preprow" hidden>
+          <label class="check"><input type="checkbox" id="prep"> Shader auf dem Server vorbereiten (experimentell, nur PS5 Pro)</label>
+          <p class="msg">Gilt ab dem nächsten Build. Er dauert länger, dafür entfällt die Vorbereitung beim ersten Start auf der PS5. Das Deploy ersetzt dann die Shader-Caches auf der Konsole.</p>
+        </div>
         <label class="check"><input type="checkbox" id="keep"> Builder anderer Releases behalten</label>
         <ul id="builders" class="blist"></ul>
       </section>
@@ -256,7 +260,7 @@ async function refresh() {
     $('#sub').textContent = s.repo + ' → ' + s.title_id;
     $('#deploybtn').title = 'FTP nach /data/homebrew/' + s.title_id + ': ' + (s.deploy === 'current' ? 'aktueller Build' : 'archivierter Build ' + s.deploy);
     $('#deploybtn').textContent = s.deploy === 'current' ? 'Auf die PS5 kopieren' : 'Auf die PS5 kopieren (' + s.deploy + ')';
-    $('#builds').disabled = s.running; $('#keep').disabled = s.running;
+    $('#builds').disabled = s.running; $('#keep').disabled = s.running; $('#prep').disabled = s.running;
     $('#delbuild').disabled = s.running || $('#builds').value === 'current';
     document.querySelectorAll('#builders button').forEach(b => b.disabled = s.running);
     if (!$('#project').options.length) fillSelect($('#project'), Object.entries(s.projects));
@@ -373,6 +377,7 @@ async function loadBuilds() {
     msg.textContent = b.archive.length + ' archiviert (' + gb(total) + ' unter ' + b.archive_dir + '). Die Auswahl kommt mit „Auf die PS5 kopieren“ nach /data/homebrew/' + b.title_id + '.';
     $('#delbuild').disabled = busy || b.deploy === 'current';
     $('#keep').checked = b.keep_builders;
+    $('#prep').checked = b.prepare_shaders; $('#preprow').hidden = !b.can_prepare;
     const ul = $('#builders'); ul.innerHTML = '';
     b.builders.forEach(x => {
       const li = document.createElement('li');
@@ -401,6 +406,7 @@ $('#delbuild').onclick = async () => {
   if (!r.ok) alert(r.msg);
   loadBuilds(); refresh();
 };
+$('#prep').onchange = async () => { await choose('/api/prepare-shaders?on=' + $('#prep').checked); loadBuilds(); };
 $('#keep').onchange = async () => { await choose('/api/keep-builders?on=' + $('#keep').checked); loadBuilds(); };
 
 // ---- Spielstände und Einstellungen ----
